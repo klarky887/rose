@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Три неоновые розы</title>
+<style>
+  html,body{margin:0;padding:0;background:#020103;overflow:hidden;height:100%}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+let W, H, DPR;
+
+function resize(){
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  c.width = W * DPR; c.height = H * DPR;
+  c.style.width = W+'px'; c.style.height = H+'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+resize();
+addEventListener('resize', resize);
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t);};
+const mix=(a,b,t)=>a+(b-a)*t;
+
+// Палитра (из petal_color)
+const P = {
+  deep:[105,18,48],
+  pink:[238,95,142],
+  peach:[255,176,145],
+  pale:[255,232,240],
+  cream:[255,246,228],
+  core:[255,205,140],
+  shade:[18,4,10],
+  outline:[255,205,235]
+};
+
+// Реализация petal_color из скриншота
+function petalColor(s, v, layer, light, core, wave){
+  const w0 = 1.15 - 1.5*s + 0.25*Math.sin(wave[1]);
+  const warm = clamp(w0, 0, 1);
+
+  const body = [
+    mix(P.pink[0], P.peach[0], 0.75*warm),
+    mix(P.pink[1], P.peach[1], 0.75*warm),
+    mix(P.pink[2], P.peach[2], 0.75*warm)
+  ];
+  const pale = P.pale;
+
+  let col = [
+    mix(mix(P.deep[0], body[0], 0.35 + 0.65*warm), pale[0], 0.75*smooth(0.55,1.0,s)*smooth(0.35,0.95,light)),
+    mix(mix(P.deep[1], body[1], 0.35 + 0.65*warm), pale[1], 0.75*smooth(0.55,1.0,s)*smooth(0.35,0.95,light)),
+    mix(mix(P.deep[2], body[2], 0.35 + 0.65*warm), pale[2], 0.75*smooth(0.55,1.0,s)*smooth(0.35,0.95,light))
+  ];
+
+  const vein = Math.pow(Math.abs(Math.sin(Math.PI*(5.5*v + 0.6*Math.sin(2.5*s + wave[2])))), 10);
+  const b = 1 + 0.22*vein*smooth(0.1,0.5,s)*smooth(1.0,0.8,s);
+  col = col.map(ch => ch * b);
+
+  const sh = smooth(0.0,0.85,light);
+  const shFactor = 0.42 + 0.78*light;
+  col = col.map(ch => ch * shFactor);
+
+  const coreLight = 0.18 * core * (0.4 + 0.6*s);
+  col = col.map((ch,i)=> ch + P.core[i]*coreLight);
+
+  return col.map(v=>clamp(v,0,255));
+}
+
+// ---- 3D-проекция точки сферы лепестка ----
+function drawPetal3D(cx, cy, R, layerT, angle, tilt, t, seed){
+  const layers = 8;
+  const stepsU = 22, stepsV = 14;
+  const len = R*(0.35 + layerT*0.75);
+  const wid = R*(0.20 + layerT*0.22);
+  const bend = R*0.14*Math.sin(angle*2 + t*0.6 + seed);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle + Math.PI/2);
+
+  // сетка частиц
+  for(let iu=0; iu<stepsU; iu++){
+    const u = iu/(stepsU-1);
+    for(let iv=0; iv<stepsV; iv++){
+      const v = iv/(stepsV-1);
+      const su = Math.sin(Math.PI*u);
+      const px = (v*2-1) * wid * su + bend*Math.sin(u*Math.PI);
+      const py = -u * len * (0.55 + 0.45*su);
+
+      // нормаль/свет
+      const light = clamp(0.55 + 0.45*Math.sin(u*Math.PI)*Math.cos(angle + tilt), 0, 1);
+      const col = petalColor(u, v, layerT, light, layerT, [t, t*0.7+seed, t*1.2+seed]);
+
+      const alpha = 0.25 + 0.55*smooth(0.0,0.6,light) * (0.5+0.5*layerT);
+      ctx.fillStyle = `rgba(${col[0]|0},${col[1]|0},${col[2]|0},${alpha})`;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(0.7, R*0.012*(0.6+0.6*u)), 0, 7);
+      ctx.fill();
+    }
+  }
+
+  // светящийся контур
+  ctx.beginPath();
+  for(let i=0;i<=30;i++){
+    const u = i/30;
+    const su = Math.sin(Math.PI*u);
+    const px = wid * su * 0.95 + bend*Math.sin(u*Math.PI);
+    const py = -u*len*(0.55+0.45*su);
+    if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  }
+  for(let i=30;i>=0;i--){
+    const u = i/30;
+    const su = Math.sin(Math.PI*u);
+    const px = -wid * su * 0.95 + bend*Math.sin(u*Math.PI);
+    const py = -u*len*(0.55+0.45*su);
+    ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = `rgba(${P.outline[0]},${P.outline[1]},${P.outline[2]},${0.35+0.35*layerT})`;
+  ctx.lineWidth = Math.max(0.8, R*0.01);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// ---- роза из слоёв лепестков ----
+function drawRose(cx, cy, R, t, seed, rot){
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+
+  // ореол
+  const g = ctx.createRadialGradient(0,0,R*0.1,0,0,R*1.5);
+  g.addColorStop(0,'rgba(255,90,150,0.22)');
+  g.addColorStop(0.5,'rgba(140,30,80,0.10)');
+  g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,R*1.5,0,7); ctx.fill();
+
+  const layers = 9;
+  for(let l=0;l<layers;l++){
+    const layerT = l/(layers-1);
+    const petals = 4 + l*2;
+    const ring = layerT * R * 0.35;
+    for(let p=0;p<petals;p++){
+      const a = (p/petals)*Math.PI*2 + l*0.65 + Math.sin(t*0.45+seed)*0.04;
+      const px = Math.cos(a)*ring;
+      const py = Math.sin(a)*ring*0.85;
+      const tilt = Math.sin(a*1.5 + t*0.5 + seed)*0.3;
+      drawPetal3D(px, py, R, layerT, a, tilt, t, seed + l*0.3);
+    }
+  }
+
+  // ядро
+  const core = ctx.createRadialGradient(0,0,0,0,0,R*0.26);
+  core.addColorStop(0,'rgba(255,245,220,0.95)');
+  core.addColorStop(0.5,'rgba(255,190,150,0.5)');
+  core.addColorStop(1,'rgba(255,110,150,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath(); ctx.arc(0,0,R*0.26,0,7); ctx.fill();
+
+  ctx.restore();
+}
+
+// ---- стебель и листья ----
+function drawStem(t){
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(60,95,60,0.9)';
+  ctx.lineWidth = Math.max(3, W*0.011);
+  ctx.beginPath();
+  ctx.moveTo(W*0.49, H*0.60);
+  ctx.bezierCurveTo(W*0.48, H*0.74, W*0.45, H*0.88, W*0.43, H*1.04);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(55,90,55,0.75)';
+  ctx.lineWidth = Math.max(2, W*0.006);
+  ctx.beginPath(); ctx.moveTo(W*0.49,H*0.60); ctx.quadraticCurveTo(W*0.40,H*0.53,W*0.30,H*0.45); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W*0.48,H*0.66); ctx.quadraticCurveTo(W*0.56,H*0.62,W*0.61,H*0.58); ctx.stroke();
+
+  // листья
+  ctx.fillStyle = 'rgba(28,62,32,0.9)';
+  ctx.beginPath();
+  ctx.moveTo(W*0.46,H*0.76);
+  ctx.quadraticCurveTo(W*0.56,H*0.70,W*0.59,H*0.79);
+  ctx.quadraticCurveTo(W*0.50,H*0.82,W*0.46,H*0.76);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(24,54,28,0.85)';
+  ctx.beginPath();
+  ctx.moveTo(W*0.45,H*0.84);
+  ctx.quadraticCurveTo(W*0.37,H*0.80,W*0.34,H*0.88);
+  ctx.quadraticCurveTo(W*0.41,H*0.91,W*0.45,H*0.84);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---- частицы ----
+const dust = Array.from({length:90}, ()=>({
+  x: Math.random(), y: Math.random(),
+  r: Math.random()*1.6+0.3,
+  s: Math.random()*0.22+0.04,
+  p: Math.random()*Math.PI*2
+}));
+
+function drawDust(t){
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for(const d of dust){
+    const px = (d.x*W + Math.cos(d.p + t*d.s)*35 + W) % W;
+    const py = (d.y*H + Math.sin(d.p + t*d.s)*35 + H) % H;
+    ctx.beginPath(); ctx.arc(px,py,d.r,0,7);
+    ctx.fillStyle = 'rgba(255,200,225,0.4)';
+    ctx.fill();
+  }
+  for(let i=0;i<6;i++){
+    const sx = W*(0.15+0.7*((Math.sin(i*12.9898+t*0.15)+1)/2));
+    const sy = H*(0.1+0.8*((Math.cos(i*78.233+t*0.12)+1)/2));
+    ctx.strokeStyle = 'rgba(255,220,240,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(sx-4,sy); ctx.lineTo(sx+4,sy);
+    ctx.moveTo(sx,sy-4); ctx.lineTo(sx,sy+4); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---- цикл ----
+const start = performance.now();
+function loop(now){
+  const t = (now - start)/1000;
+
+  ctx.fillStyle = '#020103';
+  ctx.fillRect(0,0,W,H);
+
+  const bg = ctx.createRadialGradient(W*0.5,H*0.45,0,W*0.5,H*0.45,Math.max(W,H)*0.8);
+  bg.addColorStop(0,'rgba(35,8,22,0.55)');
+  bg.addColorStop(1,'rgba(2,1,3,0)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0,0,W,H);
+
+  drawDust(t);
+  drawStem(t);
+
+  const R = Math.min(W,H)*0.16;
+  const breath = 1 + Math.sin(t*0.8)*0.025;
+
+  drawRose(W*0.58, H*0.25, R*1.12*breath, t, 0.0, 0.12);  // верхняя
+  drawRose(W*0.31, H*0.44, R*0.98*breath, t, 1.7, -0.22); // левая
+  drawRose(W*0.61, H*0.57, R*1.02*breath, t, 3.1, 0.30);  // правая нижняя
+
+  // общее свечение
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.10 + Math.sin(t*1.3)*0.03;
+  const glow = ctx.createRadialGradient(W*0.48,H*0.44,0,W*0.48,H*0.44,Math.max(W,H)*0.65);
+  glow.addColorStop(0,'rgba(255,140,180,0.55)');
+  glow.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0,0,W,H);
+  ctx.restore();
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
